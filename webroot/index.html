@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>DP 投屏助手</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --card-border: rgba(15, 23, 42, 0.06);
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --ok: #10b981;
+    --ok-soft: rgba(16, 185, 129, 0.14);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, 0.12);
+    --track: #cbd5e1;
+    --pill-bg: #eef2f7;
+    --radius: 18px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f17;
+      --card: #141b27;
+      --card-border: rgba(255, 255, 255, 0.08);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.18);
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.16);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.16);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.16);
+      --track: #334155;
+      --pill-bg: #1e293b;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "MiSans", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding: 0 2px;
+  }
+  .title-box h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.2px; }
+  .title-box p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 999px;
+    background: var(--pill-bg);
+    color: var(--muted);
+  }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    padding: 15px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  }
+  .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    margin: 0 0 12px;
+    letter-spacing: 0.2px;
+  }
+  .status-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .stat {
+    background: var(--pill-bg);
+    border-radius: 13px;
+    padding: 10px 12px;
+  }
+  .stat .k { font-size: 11px; color: var(--muted); }
+  .stat .v { font-size: 14px; font-weight: 700; margin-top: 3px; word-break: break-all; }
+
+  .btn-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .btn-row.two { grid-template-columns: 1fr 1fr; }
+  .btn {
+    appearance: none;
+    border: none;
+    border-radius: 14px;
+    padding: 13px 14px;
+    font-size: 14px;
+    font-weight: 650;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 0.12s ease, opacity 0.15s ease;
+    background: var(--pill-bg);
+    color: var(--text);
+  }
+  .btn:active { transform: scale(0.98); opacity: 0.85; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.dark-active { background: #1e293b; color: #f8fafc; box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .btn.danger { background: var(--danger-soft); color: var(--danger); }
+  .btn:disabled { opacity: 0.5; pointer-events: none; }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--card-border);
+  }
+  .row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .row:first-of-type { padding-top: 2px; }
+  .row-text { flex: 1; min-width: 0; }
+  .row-text .label { font-size: 14px; font-weight: 600; }
+  .row-text .desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  /* Switch */
+  .switch { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0;
+    background: var(--track);
+    border-radius: 999px;
+    transition: 0.2s;
+    cursor: pointer;
+  }
+  .slider:before {
+    content: "";
+    position: absolute;
+    width: 20px; height: 20px;
+    left: 3px; top: 3px;
+    border-radius: 50%;
+    background: #fff;
+    transition: 0.2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+  }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+
+  /* Segmented selector */
+  .seg {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .seg button {
+    flex: 1;
+    min-width: 72px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--pill-bg);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .seg button.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .field-block { padding: 10px 0; border-bottom: 1px solid var(--card-border); }
+  .field-block:last-child { border-bottom: none; padding-bottom: 2px; }
+
+  .log-box {
+    background: var(--pill-bg);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(15, 23, 42, 0.92);
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.22s ease;
+    z-index: 999;
+    max-width: 90vw;
+    text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .tip {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--accent-soft);
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title-box">
+      <h1>DP 投屏助手 &amp; 平板桌面</h1>
+      <p>小米15 Pro · HyperOS 4.0 · v1.4.2</p>
+    </div>
+    <span id="dpBadge" class="badge"><span class="dot"></span>检测中</span>
+  </header>
+
+  <!-- 实时状态 -->
+  <section class="card">
+    <div class="card-title">实时状态</div>
+    <div class="status-grid">
+      <div class="stat">
+        <div class="k">外接显示器</div>
+        <div class="v" id="stExt">--</div>
+      </div>
+      <div class="stat">
+        <div class="k">方向同步 (手机 → 投屏)</div>
+        <div class="v" id="stRot">--</div>
+      </div>
+      <div class="stat">
+        <div class="k">手机分辨率 / DPI</div>
+        <div class="v" id="stSize">--</div>
+      </div>
+      <div class="stat" style="grid-column: 1 / -1;">
+        <div class="k">桌面形态 / 双布局备份</div>
+        <div class="v" id="stPad">--</div>
+      </div>
+      <div class="stat">
+        <div class="k">手机息屏投屏 / 守护</div>
+        <div class="v" id="stBlack">--</div>
+      </div>
+    </div>
+    <div class="tip">
+      快捷键：投屏时同时按下 <b>音量上 + 音量下</b> 可随时一键切换「手机息屏（可触摸）/ 恢复亮屏」；拔掉投屏线自动还原一切设置。
+    </div>
+  </section>
+
+  <!-- 快捷操作 -->
+  <section class="card">
+    <div class="card-title">快捷操作</div>
+    <div class="btn-row">
+      <button id="btnBlack" class="btn primary" onclick="toggleBlack()">切换手机息屏投屏（投屏不息屏 · 触控可用）</button>
+    </div>
+    <div class="btn-row two" style="margin-top:10px;">
+      <button class="btn" onclick="refreshAll()">刷新状态</button>
+      <button class="btn danger" onclick="restoreAll()">一键还原默认</button>
+    </div>
+  </section>
+
+  <!-- 小米平板桌面模式 -->
+  <section class="card">
+    <div class="card-title">小米平板桌面模式（HyperOS 4.0 原生）</div>
+    <div class="field-block" style="padding-top:2px;">
+      <div class="label" style="font-size:14px;font-weight:600;">平板桌面触发模式</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">点击切换后约 2 秒自动生效（无需重启手机）；手机与平板布局自动隔离备份，切回不丢图标</div>
+      <div class="seg" id="seg_PAD_LAUNCHER_MODE">
+        <button data-val="cast" onclick="onSeg('PAD_LAUNCHER_MODE','cast')">仅投屏时开启（默认）</button>
+        <button data-val="always" onclick="onSeg('PAD_LAUNCHER_MODE','always')">手动常驻平板桌面</button>
+        <button data-val="off" onclick="onSeg('PAD_LAUNCHER_MODE','off')">关闭（手机桌面）</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-text">
+        <div class="label">手机与平板共用一套桌面排列</div>
+        <div class="desc">开启后在任意一端调整文件夹、顺序、Dock 或装新应用，切换模式时自动同步</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_PAD_LAYOUT_SYNC" onchange="onToggle('PAD_LAYOUT_SYNC', this.checked)"><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <div class="row-text">
+        <div class="label">平板模式默认旋转锁定横屏</div>
+        <div class="desc">进入平板模式自动锁定为横屏，退出时还原手机原有旋转设置</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_PAD_LOCK_LANDSCAPE" onchange="onToggle('PAD_LOCK_LANDSCAPE', this.checked)"><span class="slider"></span></label>
+    </div>
+    <div class="row">
+      <div class="row-text">
+        <div class="label">强制所有应用默认横屏打开</div>
+        <div class="desc">锁定窗口方向防止竖屏 App（微信/淘宝等）把屏幕强制掰回竖屏</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_PAD_FORCE_LANDSCAPE" onchange="onToggle('PAD_FORCE_LANDSCAPE', this.checked)"><span class="slider"></span></label>
+    </div>
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">平板横屏锁定方向</div>
+      <div class="seg" id="seg_PAD_LANDSCAPE_ROT">
+        <button data-val="1" onclick="onSeg('PAD_LANDSCAPE_ROT','1')">90° 正向横屏</button>
+        <button data-val="3" onclick="onSeg('PAD_LANDSCAPE_ROT','3')">270° 反向横屏</button>
+      </div>
+    </div>
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">平板整体缩放（桌面图标 + 文件夹 + 应用）</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">通过 4:3 超采样画布 + DPI 联动真正缩小平板图标、文件夹与悬浮 Dock（点击约 2 秒实时生效）</div>
+      <div class="seg" id="seg_PAD_SCALE">
+        <button data-val="large" onclick="onSeg('PAD_SCALE','large')">大 (2560)</button>
+        <button data-val="medium" onclick="onSeg('PAD_SCALE','medium')">标准·推荐 (3200)</button>
+        <button data-val="small" onclick="onSeg('PAD_SCALE','small')">小巧 (3600)</button>
+        <button data-val="xs" onclick="onSeg('PAD_SCALE','xs')">极小 (4000)</button>
+      </div>
+    </div>
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">应用内容 DPI 微调（仅调文字与 App 大小）</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">在当前缩放档位上微调应用内字体和界面大小（数值越小 App 内元素越小；桌面图标大小请用上方整体缩放）</div>
+      <div class="seg" id="seg_PAD_DPI">
+        <button data-val="360" onclick="onSeg('PAD_DPI','360')">360 (小字)</button>
+        <button data-val="400" onclick="onSeg('PAD_DPI','400')">400</button>
+        <button data-val="440" onclick="onSeg('PAD_DPI','440')">440 (推荐)</button>
+        <button data-val="480" onclick="onSeg('PAD_DPI','480')">480</button>
+        <button data-val="520" onclick="onSeg('PAD_DPI','520')">520 (大字)</button>
+      </div>
+    </div>
+    <div class="tip" style="margin-top:8px;">
+      <b>说明：</b>开启后自动启用 HyperOS 原生底部<b>悬浮平板 Dock 栏</b>、横屏锁定、应用全横屏与小尺寸 Retina 显示；仅在拉起桌面瞬间注入属性并立刻还原，<b>零卡开机风险</b>。
+    </div>
+  </section>
+
+  <!-- 自动旋转 & 4:3 去黑边 -->
+  <section class="card">
+    <div class="card-title">横竖屏同步 &amp; 4:3 去黑边</div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">模块总开关</div>
+        <div class="desc">关闭后立即恢复原始分辨率与外接屏方向</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_ENABLED" onchange="onToggle('ENABLED', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">自动同步横竖屏旋转</div>
+        <div class="desc">手机竖屏 → 投屏竖屏；手机横屏 → 投屏横屏</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_AUTO_ROTATE" onchange="onToggle('AUTO_ROTATE', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">竖屏投屏旋转角度</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">根据 iPad4 改装屏竖放方向选择 90° 或 270°</div>
+      <div class="seg" id="seg_PORTRAIT_ROT">
+        <button data-val="1" onclick="onSeg('PORTRAIT_ROT','1')">90°（顺/左旋）</button>
+        <button data-val="3" onclick="onSeg('PORTRAIT_ROT','3')">270°（反方向）</button>
+      </div>
+    </div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">横屏投屏旋转角度</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">正常横放选 0°，倒置摆放选 180°</div>
+      <div class="seg" id="seg_LANDSCAPE_ROT">
+        <button data-val="0" onclick="onSeg('LANDSCAPE_ROT','0')">0°（正向横屏）</button>
+        <button data-val="2" onclick="onSeg('LANDSCAPE_ROT','2')">180°（倒置横屏）</button>
+      </div>
+    </div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">消除黑边分辨率模式</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">「投屏全程 4:3」横竖屏皆满屏且旋转不重载应用；「仅横屏 4:3」竖屏保持手机原比例</div>
+      <div class="seg" id="seg_RES_MODE">
+        <button data-val="landscape" onclick="onSeg('RES_MODE','landscape')">仅横屏 4:3</button>
+        <button data-val="always" onclick="onSeg('RES_MODE','always')">全程 4:3</button>
+        <button data-val="off" onclick="onSeg('RES_MODE','off')">不改分辨率</button>
+      </div>
+    </div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">目标投屏分辨率（竖屏基准）</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">均为 4:3 无黑边比例，分辨率越高平板桌面图标越精致（与上方「平板整体缩放」联动）</div>
+      <div class="seg" id="seg_CAST_RES">
+        <button data-val="1536x2048" onclick="onSeg('CAST_RES','1536x2048')">1536×2048 (1×)</button>
+        <button data-val="1920x2560" onclick="onSeg('CAST_RES','1920x2560')">1920×2560</button>
+        <button data-val="2400x3200" onclick="onSeg('CAST_RES','2400x3200')">2400×3200 (推荐)</button>
+        <button data-val="2700x3600" onclick="onSeg('CAST_RES','2700x3600')">2700×3600</button>
+      </div>
+    </div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">投屏时 DPI 缩放</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">数值越小大屏视野越广；拔线自动还原手机原始 DPI</div>
+      <div class="seg" id="seg_CAST_DPI">
+        <button data-val="0" onclick="onSeg('CAST_DPI','0')">原 DPI</button>
+        <button data-val="480" onclick="onSeg('CAST_DPI','480')">480</button>
+        <button data-val="420" onclick="onSeg('CAST_DPI','420')">420</button>
+        <button data-val="360" onclick="onSeg('CAST_DPI','360')">360 (平板)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 手机息屏投屏 & 息屏触摸 -->
+  <section class="card">
+    <div class="card-title">手机息屏投屏 &amp; 息屏触控板</div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">息屏触摸模式</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">「触控板鼠标」移动只移光标不误触，轻点才点击；「原生直触」黑屏直接点按屏幕</div>
+      <div class="seg" id="seg_BLACK_TOUCH_MODE">
+        <button data-val="direct" onclick="onSeg('BLACK_TOUCH_MODE','direct')">原生直触（默认）</button>
+        <button data-val="trackpad" onclick="onSeg('BLACK_TOUCH_MODE','trackpad')">触控板鼠标（可选）</button>
+      </div>
+      <div class="tip" style="margin-top:8px;">
+        <b>触控板手势：</b>单指滑动 = 仅移光标不操作 ｜ 单指轻点 = 左键点击 ｜ 原地长按 0.4s = 按住左键（可长按/拖进度条）｜ 双指滑动 = 滚轮滚屏 ｜ 双指轻点 = 右键返回
+      </div>
+    </div>
+
+    <div class="field-block">
+      <div class="label" style="font-size:14px;font-weight:600;">触控板指针灵敏度</div>
+      <div class="desc" style="font-size:11.5px;color:var(--muted);margin-top:2px;">修改后 0.4 秒内实时生效</div>
+      <div class="seg" id="seg_TRACKPAD_SPEED">
+        <button data-val="80" onclick="onSeg('TRACKPAD_SPEED','80')">慢 (80)</button>
+        <button data-val="110" onclick="onSeg('TRACKPAD_SPEED','110')">适中 (110)</button>
+        <button data-val="150" onclick="onSeg('TRACKPAD_SPEED','150')">快 (150)</button>
+        <button data-val="200" onclick="onSeg('TRACKPAD_SPEED','200')">极快 (200)</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">触控板方向随手机横竖屏同步</div>
+        <div class="desc">横拿手机操作请开启；若习惯手机固定竖放桌面当触控板请关闭</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_TRACKPAD_FOLLOW_ROT" onchange="onToggle('TRACKPAD_FOLLOW_ROT', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">原地长按 0.4s 按住左键拖拽</div>
+        <div class="desc">原地按住轻微震动后可长按倍速或拖动视频进度条，松手释放</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_TRACKPAD_HOLD_DRAG" onchange="onToggle('TRACKPAD_HOLD_DRAG', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">反转双指滚动方向</div>
+        <div class="desc">默认自然滚动（手指上滑页面下滚），开启后改为传统鼠标滚轮方向</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_TRACKPAD_SCROLL_INVERT" onchange="onToggle('TRACKPAD_SCROLL_INVERT', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">快捷键切换手机息屏</div>
+        <div class="desc">投屏时同时按下「音量上 + 音量下」一键息屏/亮屏（带震动反馈）</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_HOTKEY_BLACK" onchange="onToggle('HOTKEY_BLACK', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">投屏期间触摸始终显示小白点</div>
+        <div class="desc">连接 DP 投屏后无论亮屏/息屏，只要触摸就显示白点定位，拔线自动关闭</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_SHOW_TOUCHES_IN_BLACK" onchange="onToggle('SHOW_TOUCHES_IN_BLACK', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">插线自动熄灭手机屏幕</div>
+        <div class="desc">接入 DP 线 3 秒后自动 OLED 息屏（仍可随时按音量上+下亮屏）</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_AUTO_BLACK" onchange="onToggle('AUTO_BLACK', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">投屏期间保持常亮防锁屏</div>
+        <div class="desc">自动延长系统锁屏超时，防止看片久了自动休眠断投</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_KEEP_AWAKE_CAST" onchange="onToggle('KEEP_AWAKE_CAST', this.checked)"><span class="slider"></span></label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <div class="label">电源键唤醒时自动亮屏</div>
+        <div class="desc">防止忘记快捷键：按电源键锁屏再按唤醒时自动退出息屏模式</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="cfg_WAKE_ON_POWER_RESUME" onchange="onToggle('WAKE_ON_POWER_RESUME', this.checked)"><span class="slider"></span></label>
+    </div>
+  </section>
+
+  <!-- 运行日志 -->
+  <section class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+      <div class="card-title" style="margin:0;">运行日志</div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="restartDaemon()">重启守护</button>
+        <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="loadLog()">刷新</button>
+        <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="clearLog()">清空</button>
+      </div>
+    </div>
+    <div id="logBox" class="log-box">正在加载日志...</div>
+  </section>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const CTL = "/data/adb/modules/dp_cast_helper/scripts/ctl.sh";
+let cbSeq = 0;
+let toastTimer = null;
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2000);
+}
+
+function execCmd(cmd) {
+  return new Promise((resolve) => {
+    const k = typeof window.ksu !== "undefined" ? window.ksu : null;
+    if (!k || typeof k.exec !== "function") {
+      resolve({ errno: -1, stdout: "", stderr: "请在 SukiSU / KernelSU 管理器 WebUI 中打开" });
+      return;
+    }
+    const cb = "dpc_cb_" + Date.now() + "_" + (cbSeq++);
+    let done = false;
+    const clean = () => { try { delete window[cb]; } catch (e) {} };
+    window[cb] = (errno, stdout, stderr) => {
+      if (done) return;
+      done = true;
+      clean();
+      resolve({
+        errno: typeof errno === "number" ? errno : 0,
+        stdout: stdout == null ? "" : String(stdout),
+        stderr: stderr == null ? "" : String(stderr)
+      });
+    };
+    try {
+      k.exec(cmd, "{}", cb);
+    } catch (e) {
+      if (!done) {
+        done = true;
+        clean();
+        resolve({ errno: -2, stdout: "", stderr: String(e) });
+      }
+      return;
+    }
+    setTimeout(() => {
+      if (!done) {
+        done = true;
+        clean();
+        resolve({ errno: -3, stdout: "", stderr: "命令超时" });
+      }
+    }, 15000);
+  });
+}
+
+function rotLabel(r) {
+  if (r === "0") return "0°";
+  if (r === "1") return "90°";
+  if (r === "2") return "180°";
+  if (r === "3") return "270°";
+  return "--";
+}
+
+function phoneRotLabel(r) {
+  if (r === "0" || r === "2") return "竖屏 (" + rotLabel(r) + ")";
+  if (r === "1" || r === "3") return "横屏 (" + rotLabel(r) + ")";
+  return "--";
+}
+
+function setSegActive(key, val) {
+  const wrap = document.getElementById("seg_" + key);
+  if (!wrap) return;
+  wrap.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-val") === String(val));
+  });
+}
+
+async function refreshStatus() {
+  const res = await execCmd("sh " + CTL + " status_json");
+  if (res.errno !== 0 || !res.stdout.trim()) {
+    document.getElementById("dpBadge").innerHTML = '<span class="dot"></span>桥接异常';
+    if (res.stderr) toast(res.stderr);
+    return;
+  }
+  let d;
+  try {
+    d = JSON.parse(res.stdout);
+  } catch (e) {
+    toast("状态解析失败");
+    return;
+  }
+
+  const badge = document.getElementById("dpBadge");
+  if (d.dp_connected) {
+    badge.className = "badge ok";
+    badge.innerHTML = '<span class="dot"></span>投屏已连接';
+  } else {
+    badge.className = "badge warn";
+    badge.innerHTML = '<span class="dot"></span>未连接 DP';
+  }
+
+  document.getElementById("stExt").textContent = d.dp_connected
+    ? ("ID " + (d.ext_id || "?") + " · " + (d.ext_mode || "已连接"))
+    : "未接入";
+  document.getElementById("stRot").textContent =
+    phoneRotLabel(d.phone_rot) + " → " + (d.dp_connected ? rotLabel(d.ext_rot) : "--");
+  document.getElementById("stSize").textContent =
+    (d.cur_size || "--") + " / " + (d.cur_dpi || "--") + "dpi";
+
+  const daemonStr = d.daemon_running ? ("运行中") : "未运行";
+  const tpTag = d.trackpad_running ? "触控板光标" : "直触";
+  const c = d.config || {};
+  const syncTag = String(c.PAD_LAYOUT_SYNC) === "0" ? "独立布局" : "统一布局同步";
+  document.getElementById("stPad").textContent =
+    (d.pad_active ? "平板桌面(Dock已启)" : "手机原版桌面") + " · " + syncTag;
+  document.getElementById("stBlack").textContent =
+    (d.black_active ? ("已息屏·" + tpTag) : "亮屏(BL:" + (d.cur_bl || "?") + ")") + " · " + daemonStr;
+
+  const btnBlack = document.getElementById("btnBlack");
+  if (d.black_active) {
+    btnBlack.className = "btn dark-active";
+    btnBlack.textContent = "已息屏（" + tpTag + "）· 点击恢复手机亮屏";
+  } else {
+    btnBlack.className = "btn primary";
+    btnBlack.textContent = "开启手机息屏投屏（OLED纯黑 · 可触摸）";
+  }
+  btnBlack.disabled = !d.dp_connected && !d.black_active;
+
+  ["ENABLED", "PAD_LAYOUT_SYNC", "PAD_LOCK_LANDSCAPE", "PAD_FORCE_LANDSCAPE", "AUTO_ROTATE", "HOTKEY_BLACK", "TRACKPAD_FOLLOW_ROT", "TRACKPAD_HOLD_DRAG", "TRACKPAD_SCROLL_INVERT", "SHOW_TOUCHES_IN_BLACK", "AUTO_BLACK", "KEEP_AWAKE_CAST", "WAKE_ON_POWER_RESUME"].forEach((k) => {
+    const el = document.getElementById("cfg_" + k);
+    if (el) el.checked = String(c[k]) === "1";
+  });
+  ["PORTRAIT_ROT", "LANDSCAPE_ROT", "RES_MODE", "CAST_RES", "CAST_DPI", "BLACK_TOUCH_MODE", "TRACKPAD_SPEED", "PAD_LAUNCHER_MODE", "PAD_LANDSCAPE_ROT", "PAD_SCALE", "PAD_DPI"].forEach((k) => {
+    setSegActive(k, c[k]);
+  });
+}
+
+async function onToggle(key, checked) {
+  const val = checked ? "1" : "0";
+  const res = await execCmd("sh " + CTL + " set_cfg " + key + " " + val);
+  if (res.errno === 0) {
+    toast("已保存并生效");
+    setTimeout(refreshStatus, 500);
+  } else {
+    toast("保存失败");
+  }
+}
+
+async function onSeg(key, val) {
+  setSegActive(key, val);
+  const res = await execCmd("sh " + CTL + " set_cfg " + key + " " + val);
+  if (res.errno === 0) {
+    toast(key === "PAD_SCALE" || key === "PAD_DPI" || key === "CAST_RES" ? "已应用缩放，桌面刷新中 (~2s)..." : "已切换并生效");
+    setTimeout(refreshStatus, 700);
+    setTimeout(refreshStatus, 2800);
+  } else {
+    toast("设置失败");
+  }
+}
+
+async function toggleBlack() {
+  const res = await execCmd("sh " + CTL + " toggle_black");
+  const out = (res.stdout || "").trim();
+  if (out === "ON") {
+    toast("已息屏：投屏保持常亮，手机可直接触摸");
+  } else if (out === "OFF") {
+    toast("已恢复手机亮屏");
+  } else if (out === "ERR_NO_DP") {
+    toast("未检测到 DP 外接屏，已取消息屏");
+  } else {
+    toast("操作失败: " + (out || res.stderr));
+  }
+  setTimeout(refreshAll, 400);
+}
+
+async function restoreAll() {
+  await execCmd("sh " + CTL + " restore_all");
+  toast("已一键还原手机桌面及默认显示参数");
+  setTimeout(refreshAll, 1500);
+}
+
+async function restartDaemon() {
+  await execCmd("sh " + CTL + " restart");
+  toast("已重启守护进程");
+  setTimeout(refreshAll, 600);
+}
+
+async function loadLog() {
+  const res = await execCmd("sh " + CTL + " log_tail 50");
+  const box = document.getElementById("logBox");
+  box.textContent = res.stdout ? res.stdout.trim() : "(暂无日志)";
+  box.scrollTop = box.scrollHeight;
+}
+
+async function clearLog() {
+  await execCmd("sh " + CTL + " clear_log");
+  toast("日志已清空");
+  loadLog();
+}
+
+function refreshAll() {
+  refreshStatus();
+  loadLog();
+}
+
+refreshAll();
+setInterval(refreshStatus, 3000);
+</script>
+</body>
+</html>

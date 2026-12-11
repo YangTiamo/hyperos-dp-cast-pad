@@ -1,0 +1,6 @@
+id=dp_cast_helper
+name=DP 投屏助手 & 平板桌面 (小米15 Pro)
+version=v1.4.2
+versionCode=142
+author=YangTiamo
+description=集成 HyperOS 4.0 原生平板桌面（默认横屏锁定 + 强制应用横屏 + 4:3 超采样缩放真正缩小图标与文件夹 + 手机/平板统一布局实时同步）+ DP 投屏自动横竖屏、4:3 去黑边、OLED 物理息屏触控

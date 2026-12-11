@@ -1,0 +1,20 @@
+# Enforce LF line endings for Android shell scripts, configs, and source code
+* text=auto eol=lf
+*.sh text eol=lf
+*.prop text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+META-INF/com/google/android/update-binary text eol=lf
+META-INF/com/google/android/updater-script text eol=lf
+
+# Binary assets
+bin/* binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.zip binary

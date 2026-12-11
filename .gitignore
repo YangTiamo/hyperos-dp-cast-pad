@@ -1,0 +1,19 @@
+# Build & release artifacts
+dist/
+*.zip
+*.sha256
+
+# Local build intermediates
+*.o
+*.out
+sqlite3.c
+sqlite3.h
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.tmp
+.vscode/
+.idea/
