@@ -339,9 +339,7 @@ res_apply() {
   op_unlock
 }
 
-res_restore() {
-  op_lock || return 1
-  load_config
+res_restore_unlocked() {
   local f="$STATE_DIR/saved_display.env"
   if [ -f "$f" ]; then
     local ORIG_SIZE="reset" ORIG_DENSITY="reset"
@@ -356,7 +354,21 @@ res_restore() {
     log "res: restored ORIG_SIZE=$ORIG_SIZE"
   else
     rm -f "$STATE_DIR/res_applied"
+    if [ ! -f "$STATE_DIR/pad_mode_active" ]; then
+      local cur_ov
+      cur_ov=$(wm size -d 0 2>/dev/null | tr -d '\r' | awk -F': ' '/Override size:/{print $2; exit}')
+      if [ -n "$cur_ov" ]; then
+        wm size reset -d 0 >/dev/null 2>&1
+        log "res: fallback reset stale Override size ($cur_ov)"
+      fi
+    fi
   fi
+}
+
+res_restore() {
+  op_lock || return 1
+  load_config
+  res_restore_unlocked
   op_unlock
 }
 
@@ -612,7 +624,7 @@ pad_backup_slot() {
   fi
   [ -n "$main_db" ] || return 0
 
-  # 防止空库 (4KB 未初始化) 覆盖已有有效布局备份 (>= 8KB)
+  # 防止空库 (4KB 未初始化) 或异常分辨率降格库覆盖已有有效布局备份
   local src_sz dst_sz=0 existing=""
   src_sz=$(file_size_bytes "$main_db")
   for f in "$dst/databases"/launcher*.db; do
@@ -624,6 +636,28 @@ pad_backup_slot() {
   if [ "$src_sz" -lt 8192 ] && [ "$dst_sz" -ge 8192 ]; then
     log "pad: skip backing up tiny $slot db (${src_sz}B < 8KB), keeping existing backup (${dst_sz}B)"
     return 0
+  fi
+
+  if [ "$slot" = "phone" ]; then
+    local cur_ov
+    cur_ov=$(wm size -d 0 2>/dev/null | tr -d '\r' | awk -F': ' '/Override size:/{print $2; exit}')
+    if [ -n "$cur_ov" ]; then
+      log "pad: skip phone backup while Override size=$cur_ov is active"
+      return 0
+    fi
+    local src_base src_rows=0 dst_base dst_rows=0
+    src_base="${main_db##*/}"
+    src_rows=$(printf '%s' "$src_base" | sed -n 's/^launcher[0-9][0-9]*x\([0-9][0-9]*\)\.db$/\1/p')
+    case "$src_rows" in ''|*[!0-9]*) src_rows=0 ;; esac
+    if [ -n "$existing" ]; then
+      dst_base="${existing##*/}"
+      dst_rows=$(printf '%s' "$dst_base" | sed -n 's/^launcher[0-9][0-9]*x\([0-9][0-9]*\)\.db$/\1/p')
+      case "$dst_rows" in ''|*[!0-9]*) dst_rows=0 ;; esac
+    fi
+    if [ "$src_rows" -gt 0 ] && [ "$src_rows" -lt 6 ] && [ "$dst_rows" -ge 6 ]; then
+      log "pad: skip degraded phone db ($src_base), keeping healthy backup ($dst_base)"
+      return 0
+    fi
   fi
 
   local copied=0
@@ -645,7 +679,21 @@ pad_backup_slot() {
 
   if [ "$copied" = "1" ]; then
     if [ -f "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml" ]; then
-      cp -af "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml" "$dst/shared_prefs/" 2>/dev/null
+      local copy_pref=1
+      if [ "$slot" = "phone" ]; then
+        local pref_f="$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml"
+        if grep -qE 'name="desktop_cell_count_in_db">(6x4|4x6)<' "$pref_f" 2>/dev/null; then
+          copy_pref=0
+        elif grep -qE 'name="pref_key_cell_y" value="[1-5]"' "$pref_f" 2>/dev/null; then
+          copy_pref=0
+        fi
+        if [ "$copy_pref" = "0" ]; then
+          log "pad: skip polluted phone shared_prefs backup (keeping clean phone prefs)"
+        fi
+      fi
+      if [ "$copy_pref" = "1" ]; then
+        cp -af "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml" "$dst/shared_prefs/" 2>/dev/null
+      fi
     fi
     log "pad: backed up $slot launcher layout (${src_sz}B)"
   fi
@@ -761,18 +809,6 @@ pad_sync_layout() {
   fi
 }
 
-pad_apply_icon_scale_to_pref() {
-  local pref="$1"
-  [ -f "$pref" ] || return 0
-  case "$PAD_ICON_SCALE" in
-    0.[0-9]*|1.0)
-      if grep -q 'name="icon_size_scale"' "$pref" 2>/dev/null; then
-        sed -i "s|name=\"icon_size_scale\" value=\"[^\"]*\"|name=\"icon_size_scale\" value=\"${PAD_ICON_SCALE}\"|g" "$pref" 2>/dev/null
-      fi
-      ;;
-  esac
-}
-
 pad_display_apply_unlocked() {
   res_save_original
 
@@ -818,7 +854,7 @@ pad_display_apply_unlocked() {
   fi
 
   apply_effective_dpi_unlocked
-  log "pad: display applied (lock_land=$PAD_LOCK_LANDSCAPE rot=$lrot force_land=$PAD_FORCE_LANDSCAPE dpi=$PAD_DPI icon_scale=$PAD_ICON_SCALE)"
+  log "pad: display applied (lock_land=$PAD_LOCK_LANDSCAPE rot=$lrot force_land=$PAD_FORCE_LANDSCAPE scale=$PAD_SCALE dpi=$PAD_DPI)"
 }
 
 pad_display_apply() {
@@ -836,18 +872,11 @@ pad_reload_launcher() {
   load_config
   [ -f "$STATE_DIR/pad_mode_active" ] || { op_unlock; return 0; }
 
-  local orig_char cur_pid uid_gid
+  local orig_char cur_pid
   orig_char=$(pad_get_orig_char)
   cur_pid=$(pidof com.miui.home 2>/dev/null | awk '{print $1}')
-  uid_gid=$(stat -c "%u:%g" "$HOME_DE_DIR/databases" 2>/dev/null)
-  [ -z "$uid_gid" ] && uid_gid="10146:10146"
 
   [ -n "$cur_pid" ] && kill -STOP "$cur_pid" 2>/dev/null
-  pad_apply_icon_scale_to_pref "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml"
-  pad_apply_icon_scale_to_pref "$HOME_BACKUP_DIR/pad/shared_prefs/launcher_sharedpreference.xml"
-  chown "$uid_gid" "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml" 2>/dev/null
-  chmod 0600 "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml" 2>/dev/null
-  restorecon "$HOME_DE_DIR/shared_prefs/launcher_sharedpreference.xml" >/dev/null 2>&1
 
   "$rp" -n ro.build.characteristics tablet >/dev/null 2>&1
   if [ -n "$cur_pid" ]; then
@@ -868,7 +897,7 @@ pad_reload_launcher() {
   done
   "$rp" -n ro.build.characteristics "$orig_char" >/dev/null 2>&1
   [ -n "$new_pid" ] && printf '%s\n' "$new_pid" > "$STATE_DIR/pad_home_pid"
-  log "pad: reloaded launcher with icon_scale=$PAD_ICON_SCALE (pid=$new_pid)"
+  log "pad: reloaded launcher (scale=$PAD_SCALE dpi=$PAD_DPI pid=$new_pid)"
   op_unlock
 }
 
@@ -921,29 +950,38 @@ pad_launcher_enter() {
   orig_char=$(pad_get_orig_char)
   log "pad: entering HyperOS Pad Launcher (orig_char=$orig_char old_pid=$cur_pid)"
 
-  # 0. 提前标记平板模式并应用横屏锁定、强制横屏与平板 DPI 缩放，使桌面一步到位按小尺寸初始化
-  date +%s > "$STATE_DIR/pad_mode_active"
-  pad_display_apply_unlocked
-
-  # 1. 先用 SIGSTOP 冻结当前桌面进程，彻底避免 SystemUI 在 80ms 内提前拉起新进程导致数据库竞态
+  # 1. 先用 SIGSTOP 冻结当前手机桌面，并在修改任何显示参数前保存原始手机布局 (零污染)
   if [ -n "$cur_pid" ]; then
     kill -STOP "$cur_pid" 2>/dev/null
   fi
-
-  # 2. 冻结状态下安全备份手机桌面；若开启统一布局则实时同步到平板库，应用平板图标尺寸并原子换入
   pad_backup_slot phone
+
+  # 2. 若开启平板同步手机排列，则单向把手机布局同步到平板库 (绝不改动手机桌面)，再原子换入平板库
   if [ "$PAD_LAYOUT_SYNC" = "1" ]; then
     pad_sync_layout phone pad
   fi
-  pad_apply_icon_scale_to_pref "$HOME_BACKUP_DIR/pad/shared_prefs/launcher_sharedpreference.xml"
   if ! pad_has_pad_db; then
     pad_restore_slot pad
   fi
 
-  # 3. 在拉起新桌面之前先将 ro.build.characteristics 设为 tablet
+  # 3. 标记平板模式并应用横屏锁定、强制横屏与平板 DPI/4:3 分辨率，使平板桌面一步到位初始化
+  date +%s > "$STATE_DIR/pad_mode_active"
+  if is_dp_connected && [ "$RES_MODE" != "off" ] && [ -n "$CAST_RES" ]; then
+    res_save_original
+    local cur_ov
+    cur_ov=$(wm size -d 0 2>/dev/null | tr -d '\r' | awk -F': ' '/Override size:/{print $2; exit}')
+    if [ "$cur_ov" != "$CAST_RES" ]; then
+      wm size "$CAST_RES" -d 0 >/dev/null 2>&1
+      log "res: applied wm size $CAST_RES -d 0 (for pad enter)"
+    fi
+    printf '%s:%s\n' "$CAST_RES" "$CAST_DPI" > "$STATE_DIR/res_applied"
+  fi
+  pad_display_apply_unlocked
+
+  # 4. 在拉起新桌面之前先将 ro.build.characteristics 设为 tablet
   "$rp" -n ro.build.characteristics tablet >/dev/null 2>&1
 
-  # 4. 终止旧桌面进程 (SystemUI 会在 ~80ms 内自动以新环境拉起桌面，再补发 provider 兜底)
+  # 5. 终止旧桌面进程 (SystemUI 会在 ~80ms 内自动以新环境拉起桌面，再补发 provider 兜底)
   if [ -n "$cur_pid" ]; then
     kill -9 "$cur_pid" 2>/dev/null
   else
@@ -951,7 +989,7 @@ pad_launcher_enter() {
   fi
   content query --uri content://com.miui.home.launcher.category/category >/dev/null 2>&1 &
 
-  # 5. 等待新桌面进程完成 Rust + Flutter 平板初始化 (至少 1.8s，最多 4.5s)
+  # 6. 等待新桌面进程完成 Rust + Flutter 平板初始化 (至少 1.8s，最多 4.5s)
   local i=0 new_pid="" dock_ok=0
   while [ "$i" -lt 15 ]; do
     sleep 0.3 2>/dev/null || sleep 1
@@ -963,7 +1001,7 @@ pad_launcher_enter() {
     fi
   done
 
-  # 6. 立刻还原 ro.build.characteristics 为原生值，保证零全局副作用
+  # 7. 立刻还原 ro.build.characteristics 为原生值，保证零全局副作用
   "$rp" -n ro.build.characteristics "$orig_char" >/dev/null 2>&1
 
   if [ -n "$new_pid" ]; then
@@ -994,28 +1032,26 @@ pad_launcher_exit() {
 
   local cur_pid
   cur_pid=$(pidof com.miui.home 2>/dev/null | awk '{print $1}')
-  log "pad: exiting Pad Launcher -> restoring phone launcher (old_pid=$cur_pid)"
+  log "pad: exiting Pad Launcher -> restoring untouched phone launcher (old_pid=$cur_pid)"
 
-  # 1. 用 SIGSTOP 冻结当前平板桌面，防止 SystemUI 抢先拉起空库
+  # 1. 用 SIGSTOP 冻结当前平板桌面，防止 SystemUI 抢先拉起导致竞态
   if [ -n "$cur_pid" ]; then
     kill -STOP "$cur_pid" 2>/dev/null
   fi
 
-  # 2. 冻结状态下安全备份平板布局；若开启统一布局则实时同步回手机库，再原子换回手机桌面
+  # 2. 仅备份平板布局，原封不动换回手机桌面备份 (切回手机模式绝不对手机桌面做任何修改)
   pad_backup_slot pad
-  if [ "$PAD_LAYOUT_SYNC" = "1" ]; then
-    pad_sync_layout pad phone
-  fi
-  if ! pad_has_phone_db; then
-    pad_restore_slot phone
-  fi
+  pad_restore_slot phone
 
   rm -f "$STATE_DIR/pad_home_pid" "$STATE_DIR/pad_mode_active"
 
-  # 2b. 还原手机原生旋转、取消强制横屏并恢复手机原生 DPI
+  # 3. 关键: 必须先还原手机原生分辨率 (1440x3200)、原生 DPI 与原生旋转，等待显示生效后再重启手机桌面，
+  #    防止手机桌面在 2400x3200 (4:3) 下启动导致图标异常放大及网格被降格为 5x4/5x5
+  res_restore_unlocked
   pad_display_restore_unlocked
+  sleep 0.6 2>/dev/null || sleep 1
 
-  # 3. 终止旧桌面进程并拉起手机原版桌面
+  # 4. 终止旧桌面进程并在原生分辨率/DPI 下拉起原版手机桌面
   if [ -n "$cur_pid" ]; then
     kill -9 "$cur_pid" 2>/dev/null
   else
@@ -1023,7 +1059,7 @@ pad_launcher_exit() {
   fi
   content query --uri content://com.miui.home.launcher.category/category >/dev/null 2>&1 &
   sleep 1.2 2>/dev/null || sleep 1
-  log "pad: EXITED (phone launcher restored, pid=$(pidof com.miui.home 2>/dev/null | awk '{print $1}'))"
+  log "pad: EXITED (phone launcher restored cleanly, pid=$(pidof com.miui.home 2>/dev/null | awk '{print $1}'))"
 
   op_unlock
   return 0

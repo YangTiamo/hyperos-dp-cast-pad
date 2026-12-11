@@ -1,6 +1,6 @@
 # DP 投屏助手 & HyperOS 平板桌面 (`dp_cast_helper`)
 
-[![Version](https://img.shields.io/badge/version-v1.4.2-blue.svg)](https://github.com/YangTiamo/hyperos-dp-cast-pad/releases/latest)
+[![Version](https://img.shields.io/badge/version-v1.4.3-blue.svg)](https://github.com/YangTiamo/hyperos-dp-cast-pad/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-HyperOS%204.0%20%7C%20SukiSU%20%2F%20KernelSU%20%2F%20Magisk-green.svg)](#适用环境)
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
 
@@ -30,12 +30,12 @@
   - `关闭 (off)`：始终保持原生手机桌面。
 - **零卡米安全机制**：不写入全局 `system.prop`，仅在重启 `com.miui.home` 的 ~2 秒窗口期内通过 `resetprop -n ro.build.characteristics tablet` 临时注入属性，桌面拉起后立即还原为原生值（如 `nosdcard`），重启手机绝不卡开机。
 
-### 2. 手机 / 平板统一桌面排列双向实时同步 (`dp_layout_sync`)
-- 内置静态编译的 ARM64 C 程序 `bin/dp_layout_sync`（嵌入 SQLite 3），在手机网格（如 `5×9`）与平板网格（`6×4` / `4×6`）切换时，自动同步：
+### 2. 平板桌面自动同步手机排列（切回手机绝不改动桌面 · `dp_layout_sync`）
+- 内置静态编译的 ARM64 C 程序 `bin/dp_layout_sync`（嵌入 SQLite 3），进入平板模式（`6×4`）时自动将手机桌面（如 `5×9`）的以下内容单向同步到平板桌面：
   - 全部文件夹（含 2×2 大文件夹）及文件夹内所有应用与排列顺序
   - 底部 Dock / Hotseat 固定图标
   - 桌面散落应用与快捷方式（按阅读顺序自动流式排布，零重叠、保留各自桌面小部件）
-- 每次切换前自动冻结桌面进程（避免 SystemUI 抢跑竞争）并分别备份手机/平板数据库，确保绝不丢失图标；如需双端独立排列，可在 WebUI 中一键关闭 `PAD_LAYOUT_SYNC`。
+- **切回手机零改动保护**：退出平板模式或拔掉投屏线时，**绝不对手机桌面做任何修改**——优先还原手机原生分辨率（`1440×3200`）、原生 DPI 与旋转设置并等待显示生效后，再原封不动换回手机原版桌面备份，避免手机桌面在 4:3 分辨率下重启导致图标异常放大或网格降格。
 
 ### 3. 平板默认横屏锁定 + 强制应用横屏 + 4:3 超采样缩放
 - **横屏锁定 & 强制应用横屏**：进入平板模式自动关闭自动旋转并锁定横屏（支持 `90°` / `270°` 切换），结合 `wm fixed-to-user-rotation`、`force_resizable_activities=1` 与 `wm set-multi-window-config`，让不支持横屏的竖屏 App 也能直接满屏横屏打开，退出平板模式后全部还原。
@@ -86,7 +86,7 @@
 ## 安装与使用
 
 ### 1. 下载与刷入
-1. 前往本仓库 **[Releases 页面](https://github.com/YangTiamo/hyperos-dp-cast-pad/releases/latest)** 下载最新版模块包 `dp_cast_helper_v1.4.2.zip`。
+1. 前往本仓库 **[Releases 页面](https://github.com/YangTiamo/hyperos-dp-cast-pad/releases/latest)** 下载最新版模块包 `dp_cast_helper_v1.4.3.zip`。
 2. 打开 **SukiSU Ultra / KernelSU / Magisk** -> **模块** -> **从本地安装** -> 选择下载的 zip 包刷入。
 3. 重启手机生效。
 
@@ -125,7 +125,7 @@
 | :--- | :---: | :--- |
 | `ENABLED` | `1` | 总开关（`1` 启用 / `0` 停用并自动还原） |
 | `PAD_LAUNCHER_MODE` | `cast` | 平板桌面触发模式：`cast`（仅投屏）/ `always`（常驻）/ `off`（关闭） |
-| `PAD_LAYOUT_SYNC` | `1` | 手机与平板共用一套桌面布局并自动双向同步（`1` 开启 / `0` 各自独立） |
+| `PAD_LAYOUT_SYNC` | `1` | 进入平板模式时自动把手机排列单向同步到平板（`1` 开启 / `0` 各自独立）；切回手机永不改动手机桌面 |
 | `PAD_LOCK_LANDSCAPE` | `1` | 平板模式默认旋转锁定为横屏 |
 | `PAD_LANDSCAPE_ROT` | `1` | 平板锁定横屏方向：`1`（90° 正向）/ `3`（270° 反向） |
 | `PAD_FORCE_LANDSCAPE` | `1` | 强制竖屏应用在平板模式下默认横屏满屏打开 |
@@ -197,7 +197,7 @@ aarch64-linux-gnu-gcc -O2 -static -s \
 
 ```bash
 python3 package.py
-# 输出至 dist/dp_cast_helper_v1.4.2.zip 并打印 SHA256 校验值
+# 输出至 dist/dp_cast_helper_v1.4.3.zip 并打印 SHA256 校验值
 ```
 
 ---
@@ -213,6 +213,7 @@ python3 package.py
 
 ## 更新日志
 
+- **v1.4.3**：修复拔线/切回手机模式时手机桌面在 4:3 分辨率尚未还原前启动导致图标异常放大与网格降格 (`5×9` → `5×4/5×5`) 的问题；切回手机模式改为彻底只读原样还原（绝不改动手机桌面），并增加手机桌面备份防污染保护。
 - **v1.4.2**：投屏期间触摸常驻小白点（亮屏/息屏直触均生效，拔线或关闭开关自动还原），同步更新 WebUI 开关。
 - **v1.4.1**：破解 HyperOS 4.0 平板桌面锁定缩放限制，上线 4 档 4:3 超采样缩放 (`PAD_SCALE`) + 独立应用 `PAD_DPI` 微调，真正缩小平板桌面图标、文件夹与悬浮 Dock。
 - **v1.4.0**：新增平板模式默认横屏锁定 (`PAD_LOCK_LANDSCAPE`) 与强制竖屏应用横屏满屏打开 (`PAD_FORCE_LANDSCAPE`)。

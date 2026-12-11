@@ -92,7 +92,24 @@ while true; do
     DP_NOW=0
   fi
 
-  # ---- 0. 小米平板桌面模式守护 (always 常驻 / cast 仅投屏 / off 关闭) ----
+  # ---- 0a. 外接 DP 断开时，优先立即恢复手机原生分辨率/息屏/白点，再退出平板桌面 ----
+  if [ "$DP_NOW" = "0" ]; then
+    if [ "$WAS_CONNECTED" = "1" ]; then
+      log "daemon: DP disconnected, restoring cast display states first"
+      WAS_CONNECTED=0
+      EXT_ID=""
+      LAST_PHONE_ROT=""
+      LAST_EXT_ROT=""
+      LAST_RES_WANTED=""
+      AUTO_BLACK_DONE=0
+      restore_cast_only 1
+    elif [ -f "$STATE_DIR/black_active" ] || [ -f "$STATE_DIR/saved_screen.env" ] || [ -f "$STATE_DIR/saved_timeout.env" ] || [ -f "$STATE_DIR/saved_touches.env" ] || [ -f "$STATE_DIR/res_applied" ]; then
+      log "daemon: stale cast state detected while disconnected, restoring"
+      restore_cast_only 1
+    fi
+  fi
+
+  # ---- 0b. 小米平板桌面模式守护 (always 常驻 / cast 仅投屏 / off 关闭) ----
   WANT_PAD=0
   if [ "$PAD_LAUNCHER_MODE" = "always" ]; then
     WANT_PAD=1
@@ -233,22 +250,9 @@ while true; do
 
     sleep 0.4 2>/dev/null || usleep 400000 2>/dev/null || sleep 1
   else
-    # ---- 外接 DP 已断开 ----
-    if [ "$WAS_CONNECTED" = "1" ]; then
-      log "daemon: DP disconnected, restoring cast display states"
-      WAS_CONNECTED=0
-      EXT_ID=""
-      LAST_PHONE_ROT=""
-      LAST_EXT_ROT=""
-      LAST_RES_WANTED=""
-      AUTO_BLACK_DONE=0
+    # ---- 外接 DP 已断开 (状态恢复已在 0a 中完成，此处清理残留 saved_display.env 并休眠) ----
+    if [ ! -f "$STATE_DIR/pad_mode_active" ] && [ -f "$STATE_DIR/saved_display.env" ]; then
       restore_cast_only 1
-    else
-      # 额外兜底: 若未插线但有残留投屏状态文件，自动清理恢复
-      if [ -f "$STATE_DIR/black_active" ] || [ -f "$STATE_DIR/saved_display.env" ] || [ -f "$STATE_DIR/saved_screen.env" ] || [ -f "$STATE_DIR/saved_timeout.env" ] || [ -f "$STATE_DIR/saved_touches.env" ]; then
-        log "daemon: stale cast state detected while disconnected, restoring"
-        restore_cast_only 1
-      fi
     fi
 
     sleep 1.5 2>/dev/null || sleep 2
